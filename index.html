@@ -1,497 +1,146 @@
-<!DOCTYPE html>
-<html lang="th">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>POG Finder - ค้นหาตำแหน่งสินค้า</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    body { font-family: 'Prompt', sans-serif; background-color: #f8fafc; }
-    .loader {
-      border: 3px solid #e2e8f0;
-      border-top: 3px solid #2563eb;
-      border-radius: 50%;
-      width: 24px;
-      height: 24px;
-      animation: spin 0.8s linear infinite;
-    }
-    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-  </style>
-</head>
-<body class="text-slate-800 pb-20">
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ค้นหาตำแหน่งสินค้า</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f5f6f8;--card:#fff;--tx:#1b1f27;--mu:#6b7280;--ac:#2563eb;--ac2:#dbeafe;--bd:#e3e6eb;--ok:#16a34a;--rd:#dc2626}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1218;--card:#181c24;--tx:#e8eaee;--mu:#9aa3b2;--ac:#6ea0ff;--ac2:#1e2a44;--bd:#2a3040;--ok:#4ade80;--rd:#f87171}}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:'Sarabun',system-ui,sans-serif;font-size:16px}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+#q{width:100%;font:inherit;font-size:22px;padding:14px;border-radius:12px;border:2px solid var(--ac);background:var(--bg);color:var(--tx)}
+button{font:inherit;border:0;border-radius:10px;padding:9px 14px;background:var(--ac);color:#fff;cursor:pointer}
+button.g{background:var(--ac2);color:var(--ac)}button.r{background:transparent;color:var(--rd)}
+.loc{font-size:34px;font-weight:700;color:var(--ok);line-height:1.1}
+.bc{color:var(--mu);font-size:14px}
+.res img{width:100%;border-radius:10px;border:1px solid var(--bd);margin:10px 0;background:#fff}
+.tx{font-size:14px;color:var(--mu);word-break:break-word}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.drop{border:2px dashed var(--bd);border-radius:12px;padding:18px;text-align:center;color:var(--mu)}
+.drop.on{border-color:var(--ac);background:var(--ac2)}
+.f{padding:8px 0;border-top:1px solid var(--bd)}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;overflow:auto;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 12px;z-index:5}
+#modal canvas{width:100%;background:#fff;border-radius:8px;display:block;margin-top:8px}
+summary{cursor:pointer;font-weight:600}
+</style></head><body><main>
+<h1>📍 ค้นหาตำแหน่งสินค้า</h1>
+<div class="card"><input id="q" type="search" inputmode="search" placeholder="สแกนหรือพิมพ์บาร์โค้ด" autocomplete="off" autofocus></div>
+<div id="out"></div>
+<details class="card" id="up"><summary>จัดการไฟล์ PDF <span id="cnt" class="bc"></span></summary>
+<div class="drop" id="drop" style="margin-top:12px">ลากไฟล์ PDF มาวาง หรือ<br><br><button id="pick">เลือกไฟล์ PDF</button>
+<input id="file" type="file" accept="application/pdf" multiple hidden></div>
+<div id="prog" class="bc" style="margin:8px 0"></div><div id="files"></div></details>
+<div id="note" class="bc"></div>
+</main>
+<div id="modal"><div class="row"><span id="mt" style="color:#fff"></span><button id="mc">ปิด</button></div><canvas id="mcv"></canvas></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let db=null,recs=[],files=[];
+const P=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const st=(n,m='readonly')=>db.transaction(n,m).objectStore(n);
+function openDB(){return new Promise(res=>{try{const r=indexedDB.open('prodloc',1);r.onupgradeneeded=()=>{r.result.createObjectStore('files',{keyPath:'id',autoIncrement:true});r.result.createObjectStore('recs',{keyPath:'id',autoIncrement:true})};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}})}
+async function load(){try{if(db){recs=await P(st('recs').getAll());files=await P(st('files').getAll())}}catch(e){}render()}
+function render(){
+ $('#cnt').textContent=`(${files.length} ไฟล์ · ${recs.length} สินค้า)`;
+ $('#files').innerHTML=files.map(f=>`<div class="f row"><div>${esc(f.name)}<div class="bc">${esc(f.bay||'')} ${esc(f.ver||'')} · ${f.count} สินค้า · ${new Date(f.date).toLocaleString('th-TH')}</div></div><button class="r" data-del="${f.id}">ลบ</button></div>`).join('')||'<div class="bc">ยังไม่มีไฟล์</div>';
+ $('#note').textContent=db?'':'เบราว์เซอร์นี้บันทึกถาวรไม่ได้ ข้อมูลจะอยู่ถึงปิดหน้าเว็บเท่านั้น';
+ if(!files.length)$('#up').open=true;
+ search()}
+$('#files').onclick=async e=>{const id=+e.target.dataset.del;if(!id||!confirm('ลบไฟล์นี้และสินค้าในไฟล์?'))return;await delFile(id);render()};
 
-  <!-- Header -->
-  <header class="bg-blue-600 text-white shadow-md sticky top-0 z-30">
-    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
-      <div>
-        <h1 class="text-lg font-bold tracking-wide">POG Finder</h1>
-        <p class="text-xs text-blue-100">ระบบค้นหาตำแหน่งสินค้าจากไฟล์ Planogram</p>
-      </div>
-      <div class="flex gap-1 bg-blue-700/60 p-1 rounded-lg text-xs font-medium">
-        <button id="tabSearchBtn" onclick="switchTab('search')" class="px-3 py-1.5 rounded-md bg-white text-blue-700 shadow-sm transition">ค้นหา</button>
-        <button id="tabManageBtn" onclick="switchTab('manage')" class="px-3 py-1.5 rounded-md text-blue-100 hover:text-white transition">จัดการไฟล์ (<span id="fileCountBadge">0</span>)</button>
-      </div>
-    </div>
-  </header>
+async function parse(file,say){
+ const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,out=[],S=3.5;let bay='',ver='';
+ for(let p=1;p<=pdf.numPages;p++){
+  say(`${file.name}: หน้า ${p}/${pdf.numPages}`);
+  const page=await pdf.getPage(p),v1=page.getViewport({scale:1}),tc=await page.getTextContent();
+  const it=tc.items.filter(i=>i.str.trim()).map(i=>{const[x,y]=v1.convertToViewportPoint(i.transform[4],i.transform[5]);return{s:i.str.trim(),x,y,w:i.width,h:i.height||8}});
+  it.forEach(i=>{if(!bay&&/\bBAY\b/i.test(i.s))bay=i.s.replace(/^PLANOGRAM:\s*/i,'')});
+  const um=it.filter(i=>i.y<75).sort((a,b)=>a.x-b.x).map(i=>i.s).join(' ').match(/Update\s*:\s*(.+)$/i);if(um&&!ver)ver=um[1];
+  const cand=[];it.forEach(i=>{if(/^\d{1,3}\s+\d{8,14}\b/.test(i.s))cand.push(i.x-3);else if(/^\d{8,14}(\s|$)/.test(i.s))cand.push(i.x-26)});
+  if(!cand.length)continue;
+  const tl=Math.min(...cand),T=it.filter(i=>i.x>=tl-1).sort((a,b)=>a.y-b.y||a.x-b.x),tr=Math.max(...T.map(i=>i.x+i.w))+4,lines=[];
+  T.forEach(i=>{const l=lines[lines.length-1];if(l&&Math.abs(i.y-l.y)<=2.5)l.it.push(i);else lines.push({y:i.y,it:[i]})});
+  lines.forEach(l=>{l.it.sort((a,b)=>a.x-b.x);l.t=l.it.map(i=>i.s).join(' ');l.c=l.y-3});
+  let shelf=0;const rows=[];
+  lines.forEach((l,k)=>{let m=l.t.match(/^Shelf\s*(\d+)/i);if(m){shelf=+m[1];l.k='s';return}
+   m=l.t.match(/^(\d{1,3})\s+(\d{8,14})\b/);if(m){l.k='r';rows.push({no:+m[1],upc:m[2],shelf,li:k,t:l.t})}else l.k='c'});
+  rows.forEach(r=>{let e=r.li+1,t=r.t;while(lines[e]&&lines[e].k==='c'){t+=' '+lines[e].t;e++}r.cont=e-r.li-1;
+   const m=t.match(/(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$/);if(m){r.f=+m[1];r.st=+m[2];r.d=+m[3];r.tot=+m[4]}});
+  if(!rows.length)continue;
+  const nos=new Set(rows.map(r=>r.no)),lab=[];
+  it.forEach(i=>{if(i.x>=tl-8)return;const tk=i.s.split(/\s+/);if(!tk.every(t=>/^\d{1,3}$/.test(t)))return;let pos=0;
+   tk.forEach(t=>{const ix=i.s.indexOf(t,pos);pos=ix+t.length;if(nos.has(+t))lab.push({n:+t,x:i.x+i.w*ix/i.s.length,y:i.y,h:i.h})})});
+  const big=lab.filter(l=>l.n>=10).map(l=>l.x),mx=big.length?Math.min(...big):v1.width*.15,L={};
+  lab.sort((a,b)=>a.x-b.x).filter(l=>l.n>=10||l.x>=mx-6).forEach(l=>{if(!L[l.n])L[l.n]=l});
+  const sh={};rows.forEach(r=>{if(L[r.no])(sh[r.shelf]=sh[r.shelf]||[]).push(r)});
+  const keys=Object.keys(sh).map(Number).sort((a,b)=>a-b),topOf=r=>L[r.no].y-L[r.no].h-2;
+  if(!keys.length)continue;
+  const minTop=k=>Math.min(...sh[k].map(topOf)),down=keys.length<2||minTop(keys[0])<minTop(keys[keys.length-1]);
+  keys.forEach((k,ki)=>{
+   const g=sh[k].sort((a,b)=>L[a.no].x-L[b.no].x),ws=[];
+   g.forEach((r,i)=>{if(i<g.length-1)ws.push((L[g[i+1].no].x-L[r.no].x)/(r.f||1))});ws.sort((a,b)=>a-b);
+   const unit=ws.length?ws[ws.length>>1]:30,nt=ki<keys.length-1?minTop(keys[ki+1]):null;
+   g.forEach((r,i)=>{const l=L[r.no],top=topOf(r),w=i<g.length-1?L[g[i+1].no].x-l.x:unit*(r.f||1),h=Math.min(nt?nt-top-4:110,110);
+    r.box=[l.x-3,top,Math.max(w,24),Math.max(h,40)];r.rank=i+1;r.of=g.length;r.down=down})});
+  const bx=rows.filter(r=>r.box).map(r=>r.box),region=[Math.max(0,Math.min(...bx.map(b=>b[0]))-10),Math.max(0,Math.min(...bx.map(b=>b[1]))-10),Math.min(v1.width,Math.max(...bx.map(b=>b[0]+b[2]))+10),Math.min(v1.height,Math.max(...bx.map(b=>b[1]+b[3]))+10)];
+  const vp=page.getViewport({scale:S}),cv=document.createElement('canvas');cv.width=vp.width|0;cv.height=vp.height|0;
+  await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+  const crop=(x,y,w,h,mw)=>{x=Math.max(0,x);y=Math.max(0,y);w=Math.min(w,v1.width-x);h=Math.min(h,v1.height-y);const sc=Math.min(1,mw/(w*S)),c=document.createElement('canvas');c.width=Math.max(1,w*S*sc|0);c.height=Math.max(1,h*S*sc|0);c.getContext('2d').drawImage(cv,x*S,y*S,w*S,h*S,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.8)};
+  const gaps=lines.slice(1).map((l,i)=>l.y-lines[i].y).filter(d=>d>3),LH=gaps.length?Math.min(...gaps):10;
+  rows.forEach(r=>{if(!r.box)return;
+   const rt=lines[r.li].c-LH*.55;
+   out.push({fileName:file.name,date:Date.now(),barcode:r.upc,shelf:r.shelf,no:r.no,rank:r.rank,of:r.of,down:r.down,f:r.f,st:r.st,d:r.d,tot:r.tot,page:p,box:r.box,region,
+    img:crop(r.box[0]-4,r.box[1]-4,r.box[2]+8,r.box[3]+8,520),rowImg:crop(tl-2,rt,tr-tl+4,LH*(1.2+r.cont),900)})});
+  cv.width=cv.height=0}
+ const b=bay||file.name.replace(/\.pdf$/i,'');out.forEach(r=>{r.bay=b;r.ver=ver});
+ return{rs:out,bay:b,ver}}
+async function delFile(id){
+ if(db){const t=db.transaction(['files','recs'],'readwrite');t.objectStore('files').delete(id);recs.filter(r=>r.fileId===id).forEach(r=>t.objectStore('recs').delete(r.id));await new Promise(r=>t.oncomplete=r)}
+ files=files.filter(f=>f.id!==id);recs=recs.filter(r=>r.fileId!==id)}
+async function addFiles(list){
+ const fl=[...list].filter(f=>/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name));
+ for(const f of fl){
+  try{
+   for(const o of files.filter(x=>x.name===f.name))await delFile(o.id);
+   const meta={name:f.name,date:Date.now(),count:0,blob:f},{rs,bay,ver}=await parse(f,t=>$('#prog').textContent=t);
+   meta.count=rs.length;meta.bay=bay;meta.ver=ver;
+   if(db){const t=db.transaction(['files','recs'],'readwrite'),rq=t.objectStore('files').add(meta);rq.onsuccess=()=>{meta.id=rq.result;rs.forEach(r=>{r.fileId=meta.id;t.objectStore('recs').add(r)})};await new Promise(r=>t.oncomplete=r)}
+   else{meta.id=Date.now()+Math.random();rs.forEach(r=>r.fileId=meta.id)}
+   files.push(meta);recs=db?await P(st('recs').getAll()):recs.concat(rs);
+   $('#prog').textContent=rs.length?`✓ ${f.name}: พบ ${rs.length} สินค้า`:`⚠ ${f.name}: ไม่พบตารางสินค้า`;
+  }catch(e){$('#prog').textContent=`✗ ${f.name}: อ่านไฟล์ไม่ได้`;console.error(e)}
+  render()}}
+$('#pick').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+const dr=$('#drop');dr.ondragover=e=>{e.preventDefault();dr.classList.add('on')};dr.ondragleave=()=>dr.classList.remove('on');
+dr.ondrop=e=>{e.preventDefault();dr.classList.remove('on');addFiles(e.dataTransfer.files)};
 
-  <main class="max-w-3xl mx-auto px-4 pt-5">
-
-    <!-- TAB 1: SEARCH -->
-    <section id="searchSection" class="space-y-4">
-      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-        <label class="block text-sm font-semibold text-slate-700 mb-2">พิมพ์หรือสแกนเลขบาร์โค้ดสินค้า</label>
-        <div class="flex gap-2">
-          <input type="text" id="barcodeInput" inputmode="numeric" placeholder="เช่น 8851234567890"
-            class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-base font-medium"
-            onkeydown="if(event.key==='Enter') searchBarcode()" />
-          <button onclick="searchBarcode()" class="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white px-5 py-3 rounded-xl font-semibold shadow-sm transition shrink-0">
-            ค้นหา
-          </button>
-        </div>
-        <div class="flex justify-between items-center mt-2">
-          <span class="text-xs text-slate-400">พิมพ์เลขบางส่วนหรือบาร์โค้ดเต็มก็ได้</span>
-          <button onclick="clearSearch()" class="text-xs text-slate-500 hover:text-red-500 underline">ล้างคำค้นหา</button>
-        </div>
-      </div>
-
-      <!-- Search Status / Results -->
-      <div id="searchStatus" class="text-center py-10 text-slate-400 text-sm">
-        ยังไม่มีการค้นหา กรุณาพิมพ์เลขบาร์โค้ดด้านบน<br>
-        <span class="text-xs">(หากยังไม่มีไฟล์ POG ให้กดที่แท็บ "จัดการไฟล์" ด้านบนขวาเพื่ออัปโหลด)</span>
-      </div>
-
-      <div id="searchResults" class="space-y-4 hidden"></div>
-    </section>
-
-    <!-- TAB 2: MANAGE FILES -->
-    <section id="manageSection" class="space-y-4 hidden">
-      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 text-center">
-        <div class="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-3">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
-          </svg>
-        </div>
-        <h2 class="font-bold text-base text-slate-800">อัปโหลดไฟล์ POG (PDF)</h2>
-        <p class="text-xs text-slate-500 mt-1 mb-4">เลือกได้ทีละหลายไฟล์ ระบบจะอ่านบาร์โค้ดและบันทึกไว้ในเครื่องอัตโนมัติ</p>
-
-        <label class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm px-5 py-2.5 rounded-xl cursor-pointer shadow-sm transition">
-          + เลือกไฟล์ PDF
-          <input type="file" id="pdfUploadInput" accept="application/pdf" multiple class="hidden" onchange="handleFileUpload(event)" />
-        </label>
-
-        <div id="uploadProgressBox" class="hidden mt-4 p-3 bg-blue-50 rounded-xl border border-blue-100 flex items-center justify-center gap-3 text-sm text-blue-700">
-          <div class="loader"></div>
-          <span id="uploadProgressText">กำลังประมวลผลไฟล์...</span>
-        </div>
-      </div>
-
-      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-        <div class="flex items-center justify-between mb-3">
-          <h3 class="font-bold text-sm text-slate-700">ไฟล์ที่บันทึกไว้ในเครื่อง</h3>
-          <button onclick="clearAllFiles()" class="text-xs text-red-500 hover:underline">ลบทั้งหมด</button>
-        </div>
-        <ul id="savedFilesList" class="divide-y divide-slate-100 text-sm">
-          <li class="py-4 text-center text-slate-400 text-xs">ยังไม่มีไฟล์ที่บันทึกไว้</li>
-        </ul>
-      </div>
-    </section>
-
-  </main>
-
-  <script>
-    // Configure PDF.js worker
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-
-    const DB_NAME = 'POG_Finder_DB';
-    const DB_VERSION = 1;
-    let db = null;
-
-    // Initialize IndexedDB
-    function initDB() {
-      return new Promise((resolve, reject) => {
-        const request = indexedDB.open(DB_NAME, DB_VERSION);
-        request.onupgradeneeded = (e) => {
-          const database = e.target.result;
-          if (!database.objectStoreNames.contains('files')) {
-            database.createObjectStore('files', { keyPath: 'id', autoIncrement: true });
-          }
-          if (!database.objectStoreNames.contains('index')) {
-            const indexStore = database.createObjectStore('index', { keyPath: 'id', autoIncrement: true });
-            indexStore.createIndex('fileId', 'fileId', { unique: false });
-          }
-        };
-        request.onsuccess = (e) => {
-          db = e.target.result;
-          resolve(db);
-        };
-        request.onerror = (e) => reject(e.target.error);
-      });
-    }
-
-    // Switch Tabs
-    function switchTab(tab) {
-      const searchSec = document.getElementById('searchSection');
-      const manageSec = document.getElementById('manageSection');
-      const searchBtn = document.getElementById('tabSearchBtn');
-      const manageBtn = document.getElementById('tabManageBtn');
-
-      if (tab === 'search') {
-        searchSec.classList.remove('hidden');
-        manageSec.classList.add('hidden');
-        searchBtn.className = 'px-3 py-1.5 rounded-md bg-white text-blue-700 shadow-sm transition';
-        manageBtn.className = 'px-3 py-1.5 rounded-md text-blue-100 hover:text-white transition';
-      } else {
-        searchSec.classList.add('hidden');
-        manageSec.classList.remove('hidden');
-        manageBtn.className = 'px-3 py-1.5 rounded-md bg-white text-blue-700 shadow-sm transition';
-        searchBtn.className = 'px-3 py-1.5 rounded-md text-blue-100 hover:text-white transition';
-        renderSavedFiles();
-      }
-    }
-
-    // Handle Multiple PDF Upload & Indexing
-    async function handleFileUpload(event) {
-      const files = Array.from(event.target.files);
-      if (!files.length) return;
-
-      const progressBox = document.getElementById('uploadProgressBox');
-      const progressText = document.getElementById('uploadProgressText');
-      progressBox.classList.remove('hidden');
-
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        progressText.textContent = `กำลังอ่านไฟล์ (${i + 1}/${files.length}): ${file.name}`;
-
-        try {
-          const arrayBuffer = await file.arrayBuffer();
-          const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
-          const totalPages = pdf.numPages;
-
-          // Save raw PDF blob to 'files' store
-          const fileId = await saveFileRecord({
-            name: file.name,
-            size: file.size,
-            totalPages: totalPages,
-            uploadedAt: new Date().toLocaleString('th-TH'),
-            data: arrayBuffer
-          });
-
-          // Extract text & coordinates per page
-          const pageItems = [];
-          for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-            progressText.textContent = `กำลังสแกนหน้า ${pageNum}/${totalPages} ของ ${file.name}`;
-            const page = await pdf.getPage(pageNum);
-            const viewport = page.getViewport({ scale: 1.0 });
-            const textContent = await page.getTextContent();
-
-            const items = textContent.items.map(item => {
-              // PDF coordinate origin is bottom-left; convert to top-left normalized (0 to 1)
-              const tx = item.transform[4];
-              const ty = item.transform[5];
-              const width = item.width;
-              const height = item.height || 10;
-
-              return {
-                str: item.str.trim(),
-                x: tx / viewport.width,
-                y: (viewport.height - ty - height) / viewport.height,
-                w: width / viewport.width,
-                h: height / viewport.height
-              };
-            }).filter(it => it.str.length > 0);
-
-            pageItems.push({
-              fileId: fileId,
-              fileName: file.name,
-              pageNum: pageNum,
-              items: items
-            });
-          }
-
-          await saveIndexRecords(pageItems);
-        } catch (err) {
-          console.error(err);
-          alert(`เกิดข้อผิดพลาดในการอ่านไฟล์ ${file.name}: ${err.message}`);
-        }
-      }
-
-      progressBox.classList.add('hidden');
-      event.target.value = '';
-      await renderSavedFiles();
-      alert('บันทึกไฟล์ POG และทำดัชนีค้นหาเรียบร้อยแล้ว!');
-    }
-
-    function saveFileRecord(record) {
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction('files', 'readwrite');
-        const req = tx.objectStore('files').add(record);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    function saveIndexRecords(records) {
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction('index', 'readwrite');
-        const store = tx.objectStore('index');
-        records.forEach(r => store.add(r));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    }
-
-    async function renderSavedFiles() {
-      const files = await getAllFromStore('files');
-      document.getElementById('fileCountBadge').textContent = files.length;
-      const listEl = document.getElementById('savedFilesList');
-
-      if (!files.length) {
-        listEl.innerHTML = `<li class="py-4 text-center text-slate-400 text-xs">ยังไม่มีไฟล์ที่บันทึกไว้</li>`;
-        return;
-      }
-
-      listEl.innerHTML = files.map(f => `
-        <li class="py-3 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <p class="font-semibold text-slate-800 truncate">${escapeHtml(f.name)}</p>
-            <p class="text-xs text-slate-400">${f.totalPages} หน้า • อัปโหลดเมื่อ ${f.uploadedAt}</p>
-          </div>
-          <button onclick="deleteFile(${f.id})" class="text-xs bg-red-50 text-red-600 hover:bg-red-100 px-3 py-1.5 rounded-lg font-medium shrink-0">
-            ลบ
-          </button>
-        </li>
-      `).join('');
-    }
-
-    function getAllFromStore(storeName) {
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readonly');
-        const req = tx.objectStore(storeName).getAll();
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    function getFileById(id) {
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction('files', 'readonly');
-        const req = tx.objectStore('files').get(id);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    async function deleteFile(fileId) {
-      if (!confirm('ต้องการลบไฟล์นี้ใช่หรือไม่?')) return;
-      await new Promise((resolve) => {
-        const tx = db.transaction(['files', 'index'], 'readwrite');
-        tx.objectStore('files').delete(fileId);
-        const idxStore = tx.objectStore('index');
-        const idx = idxStore.index('fileId');
-        const req = idx.openCursor(IDBKeyRange.only(fileId));
-        req.onsuccess = (e) => {
-          const cursor = e.target.result;
-          if (cursor) {
-            cursor.delete();
-            cursor.continue();
-          }
-        };
-        tx.oncomplete = () => resolve();
-      });
-      await renderSavedFiles();
-    }
-
-    async function clearAllFiles() {
-      if (!confirm('ต้องการลบไฟล์ POG ทั้งหมดที่บันทึกไว้ใช่หรือไม่?')) return;
-      await new Promise((resolve) => {
-        const tx = db.transaction(['files', 'index'], 'readwrite');
-        tx.objectStore('files').clear();
-        tx.objectStore('index').clear();
-        tx.oncomplete = () => resolve();
-      });
-      await renderSavedFiles();
-    }
-
-    // Search Barcode
-    async function searchBarcode() {
-      const query = document.getElementById('barcodeInput').value.trim().toLowerCase();
-      const statusEl = document.getElementById('searchStatus');
-      const resultsEl = document.getElementById('searchResults');
-
-      if (!query) {
-        alert('กรุณาพิมพ์เลขบาร์โค้ดก่อนค้นหา');
-        return;
-      }
-
-      statusEl.classList.remove('hidden');
-      statusEl.innerHTML = `<div class="loader mx-auto mb-2"></div>กำลังค้นหา "${escapeHtml(query)}"...`;
-      resultsEl.classList.add('hidden');
-      resultsEl.innerHTML = '';
-
-      const allPages = await getAllFromStore('index');
-      if (!allPages.length) {
-        statusEl.innerHTML = `ยังไม่มีไฟล์ POG ในระบบ กรุณาอัปโหลดไฟล์ PDF ที่แท็บ <b>"จัดการไฟล์"</b> ก่อนครับ`;
-        return;
-      }
-
-      const matches = [];
-      for (const pageRecord of allPages) {
-        // Find matching items on this page
-        const matchedItems = pageRecord.items.filter(it =>
-          it.str.toLowerCase().replace(/\s+/g, '').includes(query.replace(/\s+/g, ''))
-        );
-        if (matchedItems.length > 0) {
-          matches.push({
-            fileId: pageRecord.fileId,
-            fileName: pageRecord.fileName,
-            pageNum: pageRecord.pageNum,
-            boxes: matchedItems
-          });
-        }
-      }
-
-      if (!matches.length) {
-        statusEl.innerHTML = `ไม่พบสินค้าบาร์โค้ด <b>"${escapeHtml(query)}"</b> ในไฟล์ POG ที่บันทึกไว้`;
-        return;
-      }
-
-      statusEl.classList.add('hidden');
-      resultsEl.classList.remove('hidden');
-
-      for (let i = 0; i < matches.length; i++) {
-        const match = matches[i];
-        const cardId = `result-card-${i}`;
-        const card = document.createElement('div');
-        card.className = 'bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden';
-        card.innerHTML = `
-          <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
-            <div>
-              <span class="inline-block bg-blue-100 text-blue-700 text-xs font-bold px-2.5 py-0.5 rounded-md mb-1">
-                พบที่หน้า ${match.pageNum}
-              </span>
-              <h3 class="font-bold text-sm text-slate-800">${escapeHtml(match.fileName)}</h3>
-            </div>
-            <div class="flex gap-1.5">
-              <button onclick="toggleViewMode('${cardId}', 'crop')" id="${cardId}-btn-crop"
-                class="text-xs px-3 py-1.5 rounded-lg font-medium bg-blue-600 text-white shadow-sm">
-                ซูมเฉพาะจุด
-              </button>
-              <button onclick="toggleViewMode('${cardId}', 'full')" id="${cardId}-btn-full"
-                class="text-xs px-3 py-1.5 rounded-lg font-medium bg-white text-slate-600 border border-slate-200">
-                ดูเต็มหน้า
-              </button>
-            </div>
-          </div>
-          <div class="p-3 bg-slate-900 flex justify-center items-center overflow-auto max-h-[70vh]">
-            <canvas id="${cardId}-canvas-crop" class="max-w-full rounded-lg shadow-lg"></canvas>
-            <canvas id="${cardId}-canvas-full" class="max-w-full rounded-lg shadow-lg hidden"></canvas>
-          </div>
-          <div class="px-4 py-2.5 bg-amber-50 text-amber-800 text-xs flex items-center gap-2">
-            <span>💡 กรอบสีแดง/เหลือง คือตำแหน่งบาร์โค้ดและรูปสินค้าที่พบ (${match.boxes.length} จุดในหน้านี้)</span>
-          </div>
-        `;
-        resultsEl.appendChild(card);
-
-        // Render PDF page & highlight boxes
-        renderMatchCanvas(match, cardId);
-      }
-    }
-
-    async function renderMatchCanvas(match, cardId) {
-      const fileRecord = await getFileById(match.fileId);
-      if (!fileRecord) return;
-
-      const pdf = await pdfjsLib.getDocument({ data: fileRecord.data.slice(0) }).promise;
-      const page = await pdf.getPage(match.pageNum);
-
-      // Render high-res full page onto offscreen canvas
-      const scale = 2.0;
-      const viewport = page.getViewport({ scale });
-      const fullCanvas = document.getElementById(`${cardId}-canvas-full`);
-      fullCanvas.width = viewport.width;
-      fullCanvas.height = viewport.height;
-      const ctx = fullCanvas.getContext('2d');
-
-      await page.render({ canvasContext: ctx, viewport }).promise;
-
-      // Draw highlight boxes on full canvas
-      match.boxes.forEach(box => {
-        const bx = box.x * viewport.width;
-        const by = box.y * viewport.height;
-        const bw = Math.max(box.w * viewport.width, 60);
-        const bh = Math.max(box.h * viewport.height, 20);
-
-        // Expand highlight upward to cover product image above barcode
-        const highlightX = Math.max(0, bx - 40);
-        const highlightY = Math.max(0, by - 140);
-        const highlightW = Math.min(viewport.width - highlightX, bw + 80);
-        const highlightH = Math.min(viewport.height - highlightY, bh + 160);
-
-        ctx.save();
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
-        ctx.fillRect(highlightX, highlightY, highlightW, highlightH);
-
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = '#ef4444';
-        ctx.strokeRect(highlightX, highlightY, highlightW, highlightH);
-        ctx.restore();
-      });
-
-      // Create Cropped View around the first matched barcode
-      const firstBox = match.boxes[0];
-      const cx = firstBox.x * viewport.width;
-      const cy = firstBox.y * viewport.height;
-
-      const cropW = Math.min(viewport.width, 650);
-      const cropH = Math.min(viewport.height, 650);
-      const sx = Math.max(0, Math.min(viewport.width - cropW, cx - cropW / 2));
-      const sy = Math.max(0, Math.min(viewport.height - cropH, cy - cropH * 0.65));
-
-      const cropCanvas = document.getElementById(`${cardId}-canvas-crop`);
-      cropCanvas.width = cropW;
-      cropCanvas.height = cropH;
-      const cropCtx = cropCanvas.getContext('2d');
-      cropCtx.drawImage(fullCanvas, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
-    }
-
-    function toggleViewMode(cardId, mode) {
-      const cropCanvas = document.getElementById(`${cardId}-canvas-crop`);
-      const fullCanvas = document.getElementById(`${cardId}-canvas-full`);
-      const btnCrop = document.getElementById(`${cardId}-btn-crop`);
-      const btnFull = document.getElementById(`${cardId}-btn-full`);
-
-      if (mode === 'crop') {
-        cropCanvas.classList.remove('hidden');
-        fullCanvas.classList.add('hidden');
-        btnCrop.className = 'text-xs px-3 py-1.5 rounded-lg font-medium bg-blue-600 text-white shadow-sm';
-        btnFull.className = 'text-xs px-3 py-1.5 rounded-lg font-medium bg-white text-slate-600 border border-slate-200';
-      } else {
-        cropCanvas.classList.add('hidden');
-        fullCanvas.classList.remove('hidden');
-        btnFull.className = 'text-xs px-3 py-1.5 rounded-lg font-medium bg-blue-600 text-white shadow-sm';
-        btnCrop.className = 'text-xs px-3 py-1.5 rounded-lg font-medium bg-white text-slate-600 border border-slate-200';
-      }
-    }
-
-    function clearSearch() {
-      document.getElementById('barcodeInput').value = '';
-      document.getElementById('searchResults').classList.add('hidden');
-      document.getElementById('searchResults').innerHTML = '';
-      document.getElementById('searchStatus').classList.remove('hidden');
-      document.getElementById('searchStatus').innerHTML = 'ยังไม่มีการค้นหา กรุณาพิมพ์เลขบาร์โค้ดด้านบน';
-    }
-
-    function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-    }
-
-    // Boot
-    window.addEventListener('DOMContentLoaded', async () => {
-      await initDB();
-      await renderSavedFiles();
-    });
-  </script>
-</body>
-</html>
+const norm=x=>x.replace(/^0+/,'');
+function search(){
+ const q=$('#q').value.trim(),o=$('#out');
+ if(!q){o.innerHTML='';return}
+ let m=recs.filter(r=>norm(r.barcode)===norm(q));
+ if(!m.length&&q.length>=5)m=recs.filter(r=>r.barcode.includes(q));
+ m.sort((a,b)=>b.date-a.date);
+ if(!m.length){o.innerHTML='<div class="card" style="color:var(--rd)">ไม่พบบาร์โค้ด '+esc(q)+'</div>';return}
+ o.innerHTML=m.slice(0,20).map((r,i)=>`<div class="card res"><div class="bc">${esc(r.bay)}${r.ver?' · '+esc(r.ver):''}</div><div class="loc">ชั้น ${r.shelf} · ลำดับ ${r.no}</div><div class="bc">ตำแหน่งที่ ${r.rank} จากซ้ายในชั้นนี้ (ชั้นนี้มี ${r.of} รายการ) · นับชั้นจาก${r.down?'บนลงล่าง':'ล่างขึ้นบน'}</div><img src="${r.img}" alt=""><img src="${r.rowImg}" alt=""><div class="tx">บาร์โค้ด ${esc(r.barcode)}${r.tot!=null?` · หน้า ${r.f} × ซ้อน ${r.st} × ลึก ${r.d} = ${r.tot} ชิ้น`:''}<br>${esc(r.fileName)} · หน้า ${r.page}</div><div style="margin-top:10px"><button class="g" data-i="${i}">ดูตำแหน่งบนชั้นวาง</button></div></div>`).join('');
+ o.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>showPage(m[+b.dataset.i]))}
+$('#q').oninput=search;
+$('#q').onkeydown=e=>{if(e.key==='Enter'){search();e.target.select()}};
+async function showPage(r){
+ const f=files.find(x=>x.id===r.fileId);if(!f||!f.blob)return;
+ $('#modal').style.display='block';$('#mt').textContent=`${r.bay} · ชั้น ${r.shelf} · ลำดับ ${r.no}`;
+ try{const pdf=await pdfjsLib.getDocument({data:await f.blob.arrayBuffer()}).promise,pg=await pdf.getPage(r.page),sc=2.6,[rx,ry,rx2,ry2]=r.region,cv=$('#mcv');
+  cv.width=(rx2-rx)*sc;cv.height=(ry2-ry)*sc;const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);
+  await pg.render({canvasContext:c,viewport:pg.getViewport({scale:sc}),transform:[1,0,0,1,-rx*sc,-ry*sc]}).promise;
+  c.strokeStyle='#ef4444';c.lineWidth=5;c.strokeRect((r.box[0]-rx)*sc,(r.box[1]-ry)*sc,r.box[2]*sc,r.box[3]*sc)}catch(e){$('#mt').textContent='เปิดหน้าไม่ได้'}}
+$('#mc').onclick=()=>$('#modal').style.display='none';
+(async()=>{db=await openDB();await load()})();
+</script></body></html>
