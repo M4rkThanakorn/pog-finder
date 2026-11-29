@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>POG Finder - ค้นหาตำแหน่งสินค้า</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Prompt', sans-serif; background-color: #f8fafc; }
+    .loader {
+      border: 3px solid #e2e8f0;
+      border-top: 3px solid #2563eb;
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="text-slate-800 pb-20">
+
+  <!-- Header -->
+  <header class="bg-blue-600 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-bold tracking-wide">POG Finder</h1>
+        <p class="text-xs text-blue-100">ระบบค้นหาตำแหน่งสินค้าจากไฟล์ Planogram</p>
+      </div>
+      <div class="flex gap-1 bg-blue-700/60 p-1 rounded-lg text-xs font-medium">
+        <button id="tabSearchBtn" onclick="switchTab('search')" class="px-3 py-1.5 rounded-md bg-white text-blue-700 shadow-sm transition">ค้นหา</button>
+        <button id="tabManageBtn" onclick="switchTab('manage')" class="px-3 py-1.5 rounded-md text-blue-100 hover:text-white transition">จัดการไฟล์ (<span id="fileCountBadge">0</span>)</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-3xl mx-auto px-4 pt-5">
+
+    <!-- TAB 1: SEARCH -->
+    <section id="searchSection" class="space-y-4">
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+        <label class="block text-sm font-semibold text-slate-700 mb-2">พิมพ์หรือสแกนเลขบาร์โค้ดสินค้า</label>
+        <div class="flex gap-2">
+          <input type="text" id="barcodeInput" inputmode="numeric" placeholder="เช่น 8851234567890"
+            class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-base font-medium"
+            onkeydown="if(event.key==='Enter') searchBarcode()" />
+          <button onclick="searchBarcode()" class="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white px-5 py-3 rounded-xl font-semibold shadow-sm transition shrink-0">
+            ค้นหา
+          </button>
+        </div>
+        <div class="flex justify-between items-center mt-2">
+          <span class="text-xs text-slate-400">พิมพ์เลขบางส่วนหรือบาร์โค้ดเต็มก็ได้</span>
+          <button onclick="clearSearch()" class="text-xs text-slate-500 hover:text-red-500 underline">ล้างคำค้นหา</button>
+        </div>
+      </div>
+
+      <!-- Search Status / Results -->
+      <div id="searchStatus" class="text-center py-10 text-slate-400 text-sm">
+        ยังไม่มีการค้นหา กรุณาพิมพ์เลขบาร์โค้ดด้านบน<br>
+        <span class="text-xs">(หากยังไม่มีไฟล์ POG ให้กดที่แท็บ "จัดการไฟล์" ด้านบนขวาเพื่ออัปโหลด)</span>
+      </div>
+
+      <div id="searchResults" class="space-y-4 hidden"></div>
+    </section>
+
+    <!-- TAB 2: MANAGE FILES -->
+    <section id="manageSection" class="space-y-4 hidden">
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 text-center">
+        <div class="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-3">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+        </div>
+        <h2 class="font-bold text-base text-slate-800">อัปโหลดไฟล์ POG (PDF)</h2>
+        <p class="text-xs text-slate-500 mt-1 mb-4">เลือกได้ทีละหลายไฟล์ ระบบจะอ่านบาร์โค้ดและบันทึกไว้ในเครื่องอัตโนมัติ</p>
+
+        <label class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm px-5 py-2.5 rounded-xl cursor-pointer shadow-sm transition">
+          + เลือกไฟล์ PDF
+          <input type="file" id="pdfUploadInput" accept="application/pdf" multiple class="hidden" onchange="handleFileUpload(event)" />
+        </label>
+
+        <div id="uploadProgressBox" class="hidden mt-4 p-3 bg-blue-50 rounded-xl border border-blue-100 flex items-center justify-center gap-3 text-sm text-blue-700">
+          <div class="loader"></div>
+          <span id="uploadProgressText">กำลังประมวลผลไฟล์...</span>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-bold text-sm text-slate-700">ไฟล์ที่บันทึกไว้ในเครื่อง</h3>
+          <button onclick="clearAllFiles()" class="text-xs text-red-500 hover:underline">ลบทั้งหมด</button>
+        </div>
+        <ul id="savedFilesList" class="divide-y divide-slate-100 text-sm">
+          <li class="py-4 text-center text-slate-400 text-xs">ยังไม่มีไฟล์ที่บันทึกไว้</li>
+        </ul>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // Configure PDF.js worker
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const DB_NAME = 'POG_Finder_DB';
+    const DB_VERSION = 1;
+    let db = null;
+
+    // Initialize IndexedDB
+    function initDB() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+        request.onupgradeneeded = (e) => {
+          const database = e.target.result;
+          if (!database.objectStoreNames.contains('files')) {
+            database.createObjectStore('files', { keyPath: 'id', autoIncrement: true });
+          }
+          if (!database.objectStoreNames.contains('index')) {
+            const indexStore = database.createObjectStore('index', { keyPath: 'id', autoIncrement: true });
+            indexStore.createIndex('fileId', 'fileId', { unique: false });
+          }
+        };
+        request.onsuccess = (e) => {
+          db = e.target.result;
+          resolve(db);
+        };
+        request.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    // Switch Tabs
+    function switchTab(tab) {
+      const searchSec = document.getElementById('searchSection');
+      const manageSec = document.getElementById('manageSection');
+      const searchBtn = document.getElementById('tabSearchBtn');
+      const manageBtn = document.getElementById('tabManageBtn');
+
+      if (tab === 'search') {
+        searchSec.classList.remove('hidden');
+        manageSec.classList.add('hidden');
+        searchBtn.className = 'px-3 py-1.5 rounded-md bg-white text-blue-700 shadow-sm transition';
+        manageBtn.className = 'px-3 py-1.5 rounded-md text-blue-100 hover:text-white transition';
+      } else {
+        searchSec.classList.add('hidden');
+        manageSec.classList.remove('hidden');
+        manageBtn.className = 'px-3 py-1.5 rounded-md bg-white text-blue-700 shadow-sm transition';
+        searchBtn.className = 'px-3 py-1.5 rounded-md text-blue-100 hover:text-white transition';
+        renderSavedFiles();
+      }
+    }
+
+    // Handle Multiple PDF Upload & Indexing
+    async function handleFileUpload(event) {
+      const files = Array.from(event.target.files);
+      if (!files.length) return;
+
+      const progressBox = document.getElementById('uploadProgressBox');
+      const progressText = document.getElementById('uploadProgressText');
+      progressBox.classList.remove('hidden');
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        progressText.textContent = `กำลังอ่านไฟล์ (${i + 1}/${files.length}): ${file.name}`;
+
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+          const totalPages = pdf.numPages;
+
+          // Save raw PDF blob to 'files' store
+          const fileId = await saveFileRecord({
+            name: file.name,
+            size: file.size,
+            totalPages: totalPages,
+            uploadedAt: new Date().toLocaleString('th-TH'),
+            data: arrayBuffer
+          });
+
+          // Extract text & coordinates per page
+          const pageItems = [];
+          for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+            progressText.textContent = `กำลังสแกนหน้า ${pageNum}/${totalPages} ของ ${file.name}`;
+            const page = await pdf.getPage(pageNum);
+            const viewport = page.getViewport({ scale: 1.0 });
+            const textContent = await page.getTextContent();
+
+            const items = textContent.items.map(item => {
+              // PDF coordinate origin is bottom-left; convert to top-left normalized (0 to 1)
+              const tx = item.transform[4];
+              const ty = item.transform[5];
+              const width = item.width;
+              const height = item.height || 10;
+
+              return {
+                str: item.str.trim(),
+                x: tx / viewport.width,
+                y: (viewport.height - ty - height) / viewport.height,
+                w: width / viewport.width,
+                h: height / viewport.height
+              };
+            }).filter(it => it.str.length > 0);
+
+            pageItems.push({
+              fileId: fileId,
+              fileName: file.name,
+              pageNum: pageNum,
+              items: items
+            });
+          }
+
+          await saveIndexRecords(pageItems);
+        } catch (err) {
+          console.error(err);
+          alert(`เกิดข้อผิดพลาดในการอ่านไฟล์ ${file.name}: ${err.message}`);
+        }
+      }
+
+      progressBox.classList.add('hidden');
+      event.target.value = '';
+      await renderSavedFiles();
+      alert('บันทึกไฟล์ POG และทำดัชนีค้นหาเรียบร้อยแล้ว!');
+    }
+
+    function saveFileRecord(record) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('files', 'readwrite');
+        const req = tx.objectStore('files').add(record);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function saveIndexRecords(records) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('index', 'readwrite');
+        const store = tx.objectStore('index');
+        records.forEach(r => store.add(r));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function renderSavedFiles() {
+      const files = await getAllFromStore('files');
+      document.getElementById('fileCountBadge').textContent = files.length;
+      const listEl = document.getElementById('savedFilesList');
+
+      if (!files.length) {
+        listEl.innerHTML = `<li class="py-4 text-center text-slate-400 text-xs">ยังไม่มีไฟล์ที่บันทึกไว้</li>`;
+        return;
+      }
+
+      listEl.innerHTML = files.map(f => `
+        <li class="py-3 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="font-semibold text-slate-800 truncate">${escapeHtml(f.name)}</p>
+            <p class="text-xs text-slate-400">${f.totalPages} หน้า • อัปโหลดเมื่อ ${f.uploadedAt}</p>
+          </div>
+          <button onclick="deleteFile(${f.id})" class="text-xs bg-red-50 text-red-600 hover:bg-red-100 px-3 py-1.5 rounded-lg font-medium shrink-0">
+            ลบ
+          </button>
+        </li>
+      `).join('');
+    }
+
+    function getAllFromStore(storeName) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function getFileById(id) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('files', 'readonly');
+        const req = tx.objectStore('files').get(id);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function deleteFile(fileId) {
+      if (!confirm('ต้องการลบไฟล์นี้ใช่หรือไม่?')) return;
+      await new Promise((resolve) => {
+        const tx = db.transaction(['files', 'index'], 'readwrite');
+        tx.objectStore('files').delete(fileId);
+        const idxStore = tx.objectStore('index');
+        const idx = idxStore.index('fileId');
+        const req = idx.openCursor(IDBKeyRange.only(fileId));
+        req.onsuccess = (e) => {
+          const cursor = e.target.result;
+          if (cursor) {
+            cursor.delete();
+            cursor.continue();
+          }
+        };
+        tx.oncomplete = () => resolve();
+      });
+      await renderSavedFiles();
+    }
+
+    async function clearAllFiles() {
+      if (!confirm('ต้องการลบไฟล์ POG ทั้งหมดที่บันทึกไว้ใช่หรือไม่?')) return;
+      await new Promise((resolve) => {
+        const tx = db.transaction(['files', 'index'], 'readwrite');
+        tx.objectStore('files').clear();
+        tx.objectStore('index').clear();
+        tx.oncomplete = () => resolve();
+      });
+      await renderSavedFiles();
+    }
+
+    // Search Barcode
+    async function searchBarcode() {
+      const query = document.getElementById('barcodeInput').value.trim().toLowerCase();
+      const statusEl = document.getElementById('searchStatus');
+      const resultsEl = document.getElementById('searchResults');
+
+      if (!query) {
+        alert('กรุณาพิมพ์เลขบาร์โค้ดก่อนค้นหา');
+        return;
+      }
+
+      statusEl.classList.remove('hidden');
+      statusEl.innerHTML = `<div class="loader mx-auto mb-2"></div>กำลังค้นหา "${escapeHtml(query)}"...`;
+      resultsEl.classList.add('hidden');
+      resultsEl.innerHTML = '';
+
+      const allPages = await getAllFromStore('index');
+      if (!allPages.length) {
+        statusEl.innerHTML = `ยังไม่มีไฟล์ POG ในระบบ กรุณาอัปโหลดไฟล์ PDF ที่แท็บ <b>"จัดการไฟล์"</b> ก่อนครับ`;
+        return;
+      }
+
+      const matches = [];
+      for (const pageRecord of allPages) {
+        // Find matching items on this page
+        const matchedItems = pageRecord.items.filter(it =>
+          it.str.toLowerCase().replace(/\s+/g, '').includes(query.replace(/\s+/g, ''))
+        );
+        if (matchedItems.length > 0) {
+          matches.push({
+            fileId: pageRecord.fileId,
+            fileName: pageRecord.fileName,
+            pageNum: pageRecord.pageNum,
+            boxes: matchedItems
+          });
+        }
+      }
+
+      if (!matches.length) {
+        statusEl.innerHTML = `ไม่พบสินค้าบาร์โค้ด <b>"${escapeHtml(query)}"</b> ในไฟล์ POG ที่บันทึกไว้`;
+        return;
+      }
+
+      statusEl.classList.add('hidden');
+      resultsEl.classList.remove('hidden');
+
+      for (let i = 0; i < matches.length; i++) {
+        const match = matches[i];
+        const cardId = `result-card-${i}`;
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden';
+        card.innerHTML = `
+          <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+            <div>
+              <span class="inline-block bg-blue-100 text-blue-700 text-xs font-bold px-2.5 py-0.5 rounded-md mb-1">
+                พบที่หน้า ${match.pageNum}
+              </span>
+              <h3 class="font-bold text-sm text-slate-800">${escapeHtml(match.fileName)}</h3>
+            </div>
+            <div class="flex gap-1.5">
+              <button onclick="toggleViewMode('${cardId}', 'crop')" id="${cardId}-btn-crop"
+                class="text-xs px-3 py-1.5 rounded-lg font-medium bg-blue-600 text-white shadow-sm">
+                ซูมเฉพาะจุด
+              </button>
+              <button onclick="toggleViewMode('${cardId}', 'full')" id="${cardId}-btn-full"
+                class="text-xs px-3 py-1.5 rounded-lg font-medium bg-white text-slate-600 border border-slate-200">
+                ดูเต็มหน้า
+              </button>
+            </div>
+          </div>
+          <div class="p-3 bg-slate-900 flex justify-center items-center overflow-auto max-h-[70vh]">
+            <canvas id="${cardId}-canvas-crop" class="max-w-full rounded-lg shadow-lg"></canvas>
+            <canvas id="${cardId}-canvas-full" class="max-w-full rounded-lg shadow-lg hidden"></canvas>
+          </div>
+          <div class="px-4 py-2.5 bg-amber-50 text-amber-800 text-xs flex items-center gap-2">
+            <span>💡 กรอบสีแดง/เหลือง คือตำแหน่งบาร์โค้ดและรูปสินค้าที่พบ (${match.boxes.length} จุดในหน้านี้)</span>
+          </div>
+        `;
+        resultsEl.appendChild(card);
+
+        // Render PDF page & highlight boxes
+        renderMatchCanvas(match, cardId);
+      }
+    }
+
+    async function renderMatchCanvas(match, cardId) {
+      const fileRecord = await getFileById(match.fileId);
+      if (!fileRecord) return;
+
+      const pdf = await pdfjsLib.getDocument({ data: fileRecord.data.slice(0) }).promise;
+      const page = await pdf.getPage(match.pageNum);
+
+      // Render high-res full page onto offscreen canvas
+      const scale = 2.0;
+      const viewport = page.getViewport({ scale });
+      const fullCanvas = document.getElementById(`${cardId}-canvas-full`);
+      fullCanvas.width = viewport.width;
+      fullCanvas.height = viewport.height;
+      const ctx = fullCanvas.getContext('2d');
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      // Draw highlight boxes on full canvas
+      match.boxes.forEach(box => {
+        const bx = box.x * viewport.width;
+        const by = box.y * viewport.height;
+        const bw = Math.max(box.w * viewport.width, 60);
+        const bh = Math.max(box.h * viewport.height, 20);
+
+        // Expand highlight upward to cover product image above barcode
+        const highlightX = Math.max(0, bx - 40);
+        const highlightY = Math.max(0, by - 140);
+        const highlightW = Math.min(viewport.width - highlightX, bw + 80);
+        const highlightH = Math.min(viewport.height - highlightY, bh + 160);
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+        ctx.fillRect(highlightX, highlightY, highlightW, highlightH);
+
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#ef4444';
+        ctx.strokeRect(highlightX, highlightY, highlightW, highlightH);
+        ctx.restore();
+      });
+
+      // Create Cropped View around the first matched barcode
+      const firstBox = match.boxes[0];
+      const cx = firstBox.x * viewport.width;
+      const cy = firstBox.y * viewport.height;
+
+      const cropW = Math.min(viewport.width, 650);
+      const cropH = Math.min(viewport.height, 650);
+      const sx = Math.max(0, Math.min(viewport.width - cropW, cx - cropW / 2));
+      const sy = Math.max(0, Math.min(viewport.height - cropH, cy - cropH * 0.65));
+
+      const cropCanvas = document.getElementById(`${cardId}-canvas-crop`);
+      cropCanvas.width = cropW;
+      cropCanvas.height = cropH;
+      const cropCtx = cropCanvas.getContext('2d');
+      cropCtx.drawImage(fullCanvas, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
+    }
+
+    function toggleViewMode(cardId, mode) {
+      const cropCanvas = document.getElementById(`${cardId}-canvas-crop`);
+      const fullCanvas = document.getElementById(`${cardId}-canvas-full`);
+      const btnCrop = document.getElementById(`${cardId}-btn-crop`);
+      const btnFull = document.getElementById(`${cardId}-btn-full`);
+
+      if (mode === 'crop') {
+        cropCanvas.classList.remove('hidden');
+        fullCanvas.classList.add('hidden');
+        btnCrop.className = 'text-xs px-3 py-1.5 rounded-lg font-medium bg-blue-600 text-white shadow-sm';
+        btnFull.className = 'text-xs px-3 py-1.5 rounded-lg font-medium bg-white text-slate-600 border border-slate-200';
+      } else {
+        cropCanvas.classList.add('hidden');
+        fullCanvas.classList.remove('hidden');
+        btnFull.className = 'text-xs px-3 py-1.5 rounded-lg font-medium bg-blue-600 text-white shadow-sm';
+        btnCrop.className = 'text-xs px-3 py-1.5 rounded-lg font-medium bg-white text-slate-600 border border-slate-200';
+      }
+    }
+
+    function clearSearch() {
+      document.getElementById('barcodeInput').value = '';
+      document.getElementById('searchResults').classList.add('hidden');
+      document.getElementById('searchResults').innerHTML = '';
+      document.getElementById('searchStatus').classList.remove('hidden');
+      document.getElementById('searchStatus').innerHTML = 'ยังไม่มีการค้นหา กรุณาพิมพ์เลขบาร์โค้ดด้านบน';
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    // Boot
+    window.addEventListener('DOMContentLoaded', async () => {
+      await initDB();
+      await renderSavedFiles();
+    });
+  </script>
+</body>
+</html>
